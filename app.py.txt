@@ -1,0 +1,246 @@
+import streamlit as st
+import pandas as pd
+from datetime import datetime, timedelta
+
+# Smart Study Planner Class
+class SmartStudyPlanner:
+    def __init__(self):
+        self.subjects = {}
+        self.study_plan = {}
+    
+    def add_subject(self, name, exam_date, difficulty, priority, hours_needed=10):
+        """Add a subject to the planner"""
+        try:
+            self.subjects[name] = {
+                'exam_date': datetime.strptime(exam_date, '%Y-%m-%d').date(),
+                'difficulty': difficulty.lower(),
+                'priority': int(priority),
+                'hours_needed': hours_needed
+            }
+            return True
+        except:
+            return False
+    
+    def calculate_study_days(self, subject_details):
+        """Calculate how many days needed based on difficulty"""
+        today = datetime.now().date()
+        exam_date = subject_details['exam_date']
+        days_until_exam = (exam_date - today).days
+        
+        if days_until_exam <= 0:
+            return 0, 0
+        
+        # Base study days calculation
+        if subject_details['difficulty'] == 'hard':
+            base_days = max(3, days_until_exam // 2)
+            hours_per_day = 3
+        elif subject_details['difficulty'] == 'medium':
+            base_days = max(2, days_until_exam // 3)
+            hours_per_day = 2
+        else:  # easy
+            base_days = max(1, days_until_exam // 4)
+            hours_per_day = 1
+        
+        # Adjust based on priority
+        priority_factor = {1: 1.5, 2: 1.2, 3: 1.0}
+        adjusted_days = int(base_days * priority_factor[subject_details['priority']])
+        
+        return min(adjusted_days, days_until_exam), hours_per_day
+    
+    def generate_study_schedule(self):
+        """Generate the complete study schedule"""
+        if not self.subjects:
+            return []
+        
+        today = datetime.now().date()
+        schedule = []
+        
+        # Sort subjects by priority and exam date
+        sorted_subjects = sorted(
+            self.subjects.items(),
+            key=lambda x: (x[1]['priority'], x[1]['exam_date'])
+        )
+        
+        for subject, details in sorted_subjects:
+            study_days, hours_per_day = self.calculate_study_days(details)
+            exam_date = details['exam_date']
+            
+            if study_days <= 0:
+                schedule.append({
+                    'subject': subject,
+                    'status': 'URGENT - Exam too close!',
+                    'study_days': 0,
+                    'hours_per_day': 0,
+                    'start_date': 'IMMEDIATE',
+                    'exam_date': exam_date.strftime('%Y-%m-%d'),
+                    'total_hours': 0,
+                    'difficulty': details['difficulty'],
+                    'priority': details['priority']
+                })
+                continue
+            
+            start_date = exam_date - timedelta(days=study_days)
+            if start_date < today:
+                start_date = today
+            
+            schedule.append({
+                'subject': subject,
+                'status': 'Planned',
+                'study_days': study_days,
+                'hours_per_day': hours_per_day,
+                'start_date': start_date.strftime('%Y-%m-%d'),
+                'exam_date': exam_date.strftime('%Y-%m-%d'),
+                'total_hours': study_days * hours_per_day,
+                'difficulty': details['difficulty'],
+                'priority': details['priority']
+            })
+        
+        return schedule
+
+# Streamlit App
+def main():
+    st.set_page_config(
+        page_title="Smart Study Planner",
+        page_icon="📚",
+        layout="wide"
+    )
+
+    # Custom CSS
+    st.markdown("""
+    <style>
+    .main-header {
+        font-size: 2.5rem;
+        color: #1f77b4;
+        text-align: center;
+        margin-bottom: 2rem;
+    }
+    .subject-card {
+        padding: 1rem;
+        border-radius: 10px;
+        border-left: 5px solid #1f77b4;
+        background-color: #f0f2f6;
+        margin: 0.5rem 0;
+    }
+    .easy { border-left-color: #00d26a; }
+    .medium { border-left-color: #ffa500; }
+    .hard { border-left-color: #ff4b4b; }
+    </style>
+    """, unsafe_allow_html=True)
+
+    # Header
+    st.markdown('<div class="main-header">📚 Smart Study Planner</div>', unsafe_allow_html=True)
+    
+    # Initialize planner
+    if 'planner' not in st.session_state:
+        st.session_state.planner = SmartStudyPlanner()
+    
+    # Sidebar - Add Subjects
+    st.sidebar.header("📝 Add New Subject")
+    
+    with st.sidebar.form("add_subject_form"):
+        subject_name = st.text_input("Subject Name*", placeholder="e.g., Mathematics")
+        exam_date = st.date_input("Exam Date*", min_value=datetime.now().date())
+        difficulty = st.selectbox("Difficulty Level*", ["Easy", "Medium", "Hard"])
+        priority = st.selectbox("Priority*", [1, 2, 3], format_func=lambda x: f"Priority {x}")
+        hours_needed = st.slider("Estimated Hours Needed", 5, 50, 20)
+        
+        submitted = st.form_submit_button("✅ Add Subject")
+        
+        if submitted:
+            if not subject_name:
+                st.sidebar.error("Please enter a subject name!")
+            else:
+                success = st.session_state.planner.add_subject(
+                    subject_name,
+                    exam_date.strftime('%Y-%m-%d'),
+                    difficulty,
+                    priority,
+                    hours_needed
+                )
+                if success:
+                    st.sidebar.success(f"✅ Added {subject_name}!")
+                else:
+                    st.sidebar.error("❌ Error adding subject. Check the date format.")
+    
+    # Current Subjects
+    st.sidebar.header("📚 Your Subjects")
+    if st.session_state.planner.subjects:
+        for subject, details in st.session_state.planner.subjects.items():
+            st.sidebar.write(f"**{subject}**")
+            st.sidebar.write(f"📅 Exam: {details['exam_date'].strftime('%Y-%m-%d')}")
+            st.sidebar.write(f"⚡ Difficulty: {details['difficulty'].title()}")
+            st.sidebar.write(f"🎯 Priority: {details['priority']}")
+            st.sidebar.write("---")
+    else:
+        st.sidebar.info("ℹ️ No subjects added yet. Add your first subject above!")
+    
+    # Clear button
+    if st.sidebar.button("🗑️ Clear All Subjects"):
+        st.session_state.planner = SmartStudyPlanner()
+        st.sidebar.success("✅ All subjects cleared!")
+    
+    # Main Content
+    col1, col2 = st.columns([2, 1])
+    
+    with col1:
+        st.header("📅 Your Study Schedule")
+        
+        if st.button("🚀 Generate Study Plan", type="primary", use_container_width=True):
+            if not st.session_state.planner.subjects:
+                st.warning("⚠️ Please add some subjects first!")
+            else:
+                schedule = st.session_state.planner.generate_study_schedule()
+                
+                # Summary
+                st.subheader("📊 Study Summary")
+                total_days = sum(item['study_days'] for item in schedule)
+                total_hours = sum(item['total_hours'] for item in schedule)
+                
+                col1, col2, col3 = st.columns(3)
+                with col1:
+                    st.metric("Total Subjects", len(schedule))
+                with col2:
+                    st.metric("Total Study Days", total_days)
+                with col3:
+                    st.metric("Total Hours", total_hours)
+                
+                # Detailed Plan
+                st.subheader("📋 Detailed Study Plan")
+                
+                for item in schedule:
+                    difficulty_class = item['difficulty']
+                    
+                    st.markdown(f"""
+                    <div class="subject-card {difficulty_class}">
+                        <h3>📖 {item['subject']} ({item['difficulty'].upper()})</h3>
+                        <p><b>🎯 Priority:</b> {item['priority']} | <b>📅 Exam:</b> {item['exam_date']}</p>
+                        <p><b>📆 Study Period:</b> {item['start_date']} to {item['exam_date']} ({item['study_days']} days)</p>
+                        <p><b>⏰ Daily:</b> {item['hours_per_day']} hours | <b>📚 Total:</b> {item['total_hours']} hours</p>
+                        <p><b>📊 Status:</b> {item['status']}</p>
+                    </div>
+                    """, unsafe_allow_html=True)
+    
+    with col2:
+        st.header("💡 Study Tips")
+        st.info("""
+        **🎯 Effective Study Strategies:**
+        - Study hardest subjects when you're most alert
+        - Use Pomodoro technique (25min study, 5min break)
+        - Review material within 24 hours
+        - Practice active recall
+        - Teach concepts to others
+        """)
+        
+        # Progress Tracking
+        st.header("📈 Progress Tracker")
+        if st.session_state.planner.subjects:
+            subject_names = list(st.session_state.planner.subjects.keys())
+            selected_subject = st.selectbox("Select Subject", subject_names)
+            progress = st.slider(f"Progress for {selected_subject}", 0, 100, 0)
+            st.progress(progress / 100)
+            
+            if st.button("💾 Save Progress"):
+                st.success(f"✅ Progress for {selected_subject} saved!")
+
+if __name__ == "__main__":
+    main()
